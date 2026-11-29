@@ -73,6 +73,7 @@ string standalone.field_shop_visit(string crmAPIRequest)
 		if(action == "statuses")
 		{
 			stMap = Map();
+			totMap = Map();
 			stText = ifnull(p.get("so_ids"),"").toString();
 			for each  stKey in stText.toList(",")
 			{
@@ -84,6 +85,7 @@ string standalone.field_shop_visit(string crmAPIRequest)
 						if(soRec != null && soRec.get("id") != null)
 						{
 							stMap.put(stKey,ifnull(soRec.get("Status"),""));
+							totMap.put(stKey,ifnull(soRec.get("Grand_Total"),0));
 						}
 						else
 						{
@@ -97,6 +99,7 @@ string standalone.field_shop_visit(string crmAPIRequest)
 				}
 			}
 			out.put("statuses",stMap);
+			out.put("totals",totMap);
 			return out.toString();
 		}
 		if(action == "collect")

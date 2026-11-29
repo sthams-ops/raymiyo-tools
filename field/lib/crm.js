@@ -136,7 +136,7 @@ export async function fetchBalances(soIds) {
   return r.status === "ok" ? r.out.balances || {} : null;
 }
 
-// The CRM status of each Sales Order: { soId: "Created" | "Approved" | "Delivered" | "Cancelled" | "Deleted" }.
+// The CRM status (and current total, when the CRM function sends it) of each Sales Order: { soId: "Created" | "Approved" | "Delivered" | "Cancelled" | "Deleted" }.
 // null when CRM could not be asked (the function is an older copy, or Zoho is down).
 export async function fetchOrderStatuses(soIds) {
   if (!soIds.length) return {};
@@ -149,7 +149,7 @@ export async function fetchOrderStatuses(soIds) {
       console.error("Order status check: CRM did not answer:", r.detail || JSON.stringify(r.out || {}).slice(0, 200));
       return null;
     }
-    Object.assign(all, r.out.statuses);
+    for (const [id, st] of Object.entries(r.out.statuses)) all[id] = { status: st, total: r.out.totals && r.out.totals[id] != null ? Number(r.out.totals[id]) : null };
   }
   return all;
 }

@@ -223,8 +223,18 @@ function Live(ctx) {
     return () => chatTarget(null);
   }, [person]);
   const dayOf = focus && isToday ? data.days[person] : null;
-  const orders = visits.filter((v) => v.outcome === "order");
+  // Orders count only while live in CRM: cancelled (or deleted) Sales Orders are left out.
+  const orders = visits.filter((v) => v.outcome === "order" && !v.cancelled);
+  const cancelled = visits.filter((v) => v.outcome === "order" && v.cancelled);
   const chosen = sel && visits.find((v) => v.id === sel);
+  const [open, setOpen] = useState(null); // which card's list is open: "checkins" | "orders" | "new"
+  // The race follows the dates picked above (all field users, whatever person is picked).
+  const raceRows = useMemo(() => {
+    const people = data.users.filter((u) => u.role === "rep" && u.active !== false);
+    return scoreboard(data.visits, people, data.settings.points);
+  }, [data.visits, data.users, data.settings.points]);
+  const rangeLabel = data.from === data.to ? fmtDay(data.from) : `${fmtDay(data.from)} – ${fmtDay(data.to)}`;
+  const listed = open === "orders" ? orders.concat(cancelled) : open === "new" ? visits.filter((v) => v.newShop) : open === "checkins" ? visits : [];
   const many = data.from !== data.to;
 
   return (
@@ -274,11 +284,20 @@ function Live(ctx) {
         <div className="card">
           <Filters {...ctx} withOutcome />
           <div className="stats four">
-            <div className="stat"><b>{visits.length}</b><span>Check-ins</span></div>
-            <div className="stat"><b>{orders.length}</b><span>Orders</span></div>
-            <div className="stat hot"><b>{money(orders.reduce((t, v) => t + v.value, 0))}</b><span>Order value</span></div>
-            <div className="stat"><b>{visits.filter((v) => v.newShop).length}</b><span>New shops</span></div>
+            <button className={"stat tap" + (open === "checkins" ? " on" : "")} onClick={() => setOpen(open === "checkins" ? null : "checkins")}><b>{visits.length}</b><span>Check-ins</span></button>
+            <button className={"stat tap" + (open === "orders" ? " on" : "")} onClick={() => setOpen(open === "orders" ? null : "orders")}><b>{orders.length}</b><span>Orders{cancelled.length ? ` (${cancelled.length} cancelled)` : ""}</span></button>
+            <button className={"stat hot tap" + (open === "orders" ? " on" : "")} onClick={() => setOpen(open === "orders" ? null : "orders")}><b>{money(orders.reduce((t, v) => t + v.value, 0))}</b><span>Order value</span></button>
+            <button className={"stat tap" + (open === "new" ? " on" : "")} onClick={() => setOpen(open === "new" ? null : "new")}><b>{visits.filter((v) => v.newShop).length}</b><span>New shops</span></button>
           </div>
+          {open && (
+            <div className="opened">
+              <h4>{open === "orders" ? "Orders" : open === "new" ? "New shops" : "Check-ins"} · {rangeLabel}</h4>
+              {!listed.length && <p className="muted">Nothing for these dates.</p>}
+              {open === "orders"
+                ? listed.slice().reverse().map((v) => <OrderLine key={v.id} v={v} shop={shops[v.shopId]} user={users[v.rep]} showDate={many} onClick={() => setSel(v.id)} />)
+                : <div className="rows">{listed.slice().reverse().map((v) => <VisitRow key={v.id} v={v} shop={shops[v.shopId]} user={users[v.rep]} showRep showDate={many} selected={sel === v.id} onClick={() => setSel(v.id)} />)}</div>}
+            </div>
+          )}
         </div>
 
         {chosen && (
@@ -287,14 +306,10 @@ function Live(ctx) {
 
         <div className="card">
           <div className="head">
-            <h3>The race</h3>
-            <div className="seg" role="group" aria-label="Leaderboard period">
-              {PERIODS.map(([k, label]) => (
-                <button key={k} aria-pressed={period === k} onClick={() => setPeriod(k)}>{label}</button>
-              ))}
-            </div>
+            <h3>The race · {rangeLabel}</h3>
           </div>
-          <Board rows={data.board[period] || []} onPick={pick} picked={person} />
+          <p className="muted small">Ranked by sales (orders not cancelled) for the dates picked above.</p>
+          <Board rows={raceRows} onPick={pick} picked={person} />
         </div>
 
         <div className="card">
@@ -311,6 +326,28 @@ function Live(ctx) {
         </div>
       </section>
     </main>
+  );
+}
+
+// One order with its shop (CRM account), who took it, what was ordered and where it stands in CRM.
+function OrderLine({ v, shop, user, showDate, onClick }) {
+  return (
+    <button className={"order-line" + (v.cancelled ? " gone" : "")} onClick={onClick}>
+      <div className="top">
+        <b>{v.shopName}</b>
+        <strong>{money(v.value)}</strong>
+      </div>
+      <div className="meta">
+        <span><i style={{ background: user ? user.color : "#999" }} />{user ? user.name.split(" ")[0] : v.rep}</span>
+        <span>{showDate ? fmtDay(v.date) + " " : ""}{v.time}</span>
+        {(shop && shop.area) || v.area ? <span>{(shop && shop.area) || v.area}</span> : null}
+        <span>{v.terms || "Cash"}</span>
+        {v.cancelled ? <span className="bad">Cancelled in CRM</span> : v.soStatus ? <span>CRM: {v.soStatus}</span> : v.soId ? <span>In CRM</span> : <span className="warn">Not in CRM yet</span>}
+        {v.newShop ? <span>New shop</span> : null}
+      </div>
+      {v.items && v.items.length ? <p className="items">{v.items.map((i) => `${i.qty} × ${i.name}`).join(" · ")}</p> : null}
+      {v.appValue != null && v.appValue !== v.value ? <p className="muted small">Taken at {money(v.appValue)} in the app; CRM order now {money(v.value)}.</p> : null}
+    </button>
   );
 }
 

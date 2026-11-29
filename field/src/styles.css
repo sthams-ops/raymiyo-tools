@@ -671,3 +671,19 @@ label.check input { width: 22px; height: 22px; accent-color: var(--brand-deep); 
 .day-step b { flex: 1; text-align: center; font-family: var(--display); font-size: 15px; }
 .day-step .btn { white-space: nowrap; padding: 8px 12px; }
 .day-step .btn:disabled { opacity: 0.4; }
+
+/* Tappable number cards on the admin map, and the list they open */
+button.stat.tap { font: inherit; color: inherit; text-align: left; border: 0; cursor: pointer; }
+button.stat.tap.on { box-shadow: inset 0 0 0 2px var(--brand); }
+.opened { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.opened h4 { margin: 0 0 8px; font-family: var(--display); font-size: 15px; }
+.order-line { display: block; width: 100%; margin: 0 0 8px; padding: 10px 12px; text-align: left; font: inherit; color: inherit; background: var(--soft, #f3f6f4); border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.order-line .top { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.order-line .top b { font-family: var(--display); font-size: 15px; }
+.order-line .top strong { font-family: var(--display); font-size: 16px; white-space: nowrap; }
+.order-line .meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 13px; color: var(--muted); }
+.order-line .meta i { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; }
+.order-line .meta .bad { color: var(--bad); font-weight: 700; }
+.order-line .meta .warn { color: #b26b00; font-weight: 700; }
+.order-line .items { margin: 6px 0 0; font-size: 13px; }
+.order-line.gone .top { text-decoration: line-through; opacity: 0.6; }

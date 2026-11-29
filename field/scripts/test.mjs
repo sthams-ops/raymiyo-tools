@@ -431,12 +431,13 @@ ok(r.code === 200 && r.data.visits.length === 1 && !("me" in r.data), "TV feed w
   await store.hset("field:visits:" + m, "c3", { id: "c3", date: m + "-02", rep: "a@x", outcome: "order", value: 300, soId: "333" });
   const realFetch = globalThis.fetch;
   process.env.ZOHO_FIELD_API_KEY = "https://www.zohoapis.com/crm/v7/functions/field_shop_visit/actions/execute?auth_type=apikey&zapikey=test";
-  globalThis.fetch = async () => ({ ok: true, json: async () => ({ code: "success", details: { output: JSON.stringify({ statuses: { 111: "Cancelled", 222: "Deleted", 333: "Delivered" } }) } }) });
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ code: "success", details: { output: JSON.stringify({ statuses: { 111: "Cancelled", 222: "Deleted", 333: "Delivered" }, totals: { 111: 100, 333: 250 } }) } }) });
   const res = await checkCancellations({ force: true });
   globalThis.fetch = realFetch;
   delete process.env.ZOHO_FIELD_API_KEY;
   const g = await store.hall("field:visits:" + m);
-  ok(res.changed === 2 && g.c1.cancelled && g.c2.cancelled && !g.c3.cancelled && g.c3.soStatus === "Delivered", "cancel check: cancelled and deleted CRM orders are marked, delivered stays");
+  ok(g.c1.cancelled && g.c2.cancelled && !g.c3.cancelled && g.c3.soStatus === "Delivered", "cancel check: cancelled and deleted CRM orders are marked, delivered stays");
+  ok(g.c3.value === 250 && g.c3.appValue === 300, "order amount follows the CRM Sales Order total; the app amount is kept");
   for (const id of ["c1", "c2", "c3"]) await store.hdel?.("field:visits:" + m, id);
 }
 

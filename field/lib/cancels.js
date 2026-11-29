@@ -4,6 +4,8 @@
 // "Cancelled", or a Sales Order deleted in CRM, marks the check-in cancelled:
 // it stays in the history but its money and order no longer count.
 // If CRM later shows the order as live again, it counts again.
+// The order's amount follows the Sales Order total in CRM, so an order the office
+// edits after the visit counts at its real amount (the app amount is kept as appValue).
 import { store } from "./store.js";
 import { nepal } from "./time.js";
 import { fetchOrderStatuses, crmEnabled } from "./crm.js";
@@ -36,13 +38,20 @@ export async function checkCancellations({ force = false } = {}) {
     const statuses = await fetchOrderStatuses(orders.map((v) => v.soId));
     if (!statuses) continue;
     for (const v of orders) {
-      const st = statuses[v.soId];
-      if (!st) continue;
+      const got = statuses[v.soId];
+      if (!got) continue;
+      const st = typeof got === "string" ? got : got.status;
+      const total = typeof got === "string" ? null : got.total;
       checked += 1;
       const gone = GONE.has(st);
-      if (!!v.cancelled !== gone || v.soStatus !== st) {
-        if (!!v.cancelled !== gone) changed += 1;
-        await store.hset("field:visits:" + m, v.id, { ...v, cancelled: gone, soStatus: st });
+      const next = { ...v, cancelled: gone, soStatus: st };
+      if (!gone && Number.isFinite(total) && total > 0 && Math.abs(total - v.value) >= 0.01) {
+        if (next.appValue == null) next.appValue = v.value;
+        next.value = Math.round(total * 100) / 100;
+      }
+      if (!!v.cancelled !== gone || v.soStatus !== st || next.value !== v.value) {
+        changed += 1;
+        await store.hset("field:visits:" + m, v.id, next);
       }
     }
   }
