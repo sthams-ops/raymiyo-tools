@@ -667,3 +667,7 @@ label.check input { width: 22px; height: 22px; accent-color: var(--brand-deep); 
 .tv2-clear svg { width: 1.4em; height: 1.4em; margin-right: 0.5em; }
 .tv2-race dl > div:nth-child(2) { width: 8.2em; }
 .tv2-race dl > div:nth-child(3) { width: 6.8em; }
+.day-step { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 10px 0 4px; }
+.day-step b { flex: 1; text-align: center; font-family: var(--display); font-size: 15px; }
+.day-step .btn { white-space: nowrap; padding: 8px 12px; }
+.day-step .btn:disabled { opacity: 0.4; }

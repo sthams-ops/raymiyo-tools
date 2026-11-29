@@ -62,16 +62,37 @@ function Signed() {
   const [waiting, setWaiting] = useState([]); // work kept on this phone until there is signal
   const who = useRef("");
 
+  const latest = useRef(0);
+  const booted = useRef("");
+  const outdated = useRef(false);
+  useEffect(() => {
+    const back = async () => {
+      if (document.visibilityState !== "visible" || !outdated.current) return;
+      outdated.current = false;
+      await stopTracking(); // the reloaded app starts it again, so the phone never runs two
+      window.location.reload();
+    };
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, []);
   const reload = useCallback(async () => {
+    // Only the newest request may change the screen: when dates change quickly,
+    // an older, slower answer must not overwrite the day just picked.
+    const ask = ++latest.current;
     try {
       const r = range.current;
       const next = await api.state(r && r.from, r && r.to);
+      if (ask !== latest.current) return;
+      // A newer version of the app was published: load it the next time the app comes back to the screen.
+      if (next.version && booted.current && next.version !== booted.current) outdated.current = true;
+      booted.current = booted.current || next.version;
       setData(next);
       setStatus("in");
       setOffline(null);
       who.current = next.me.email;
       if (!r) saveState(next);
     } catch (e) {
+      if (ask !== latest.current) return;
       if (e.status === 401) return setStatus("out");
       // No signal: open with what this phone saw last.
       const kept = e.offline ? savedState() : null;

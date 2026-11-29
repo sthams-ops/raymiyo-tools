@@ -1,6 +1,6 @@
 // The admin screen. The "view only" admin sees the same screens with every
 // change control removed; the server also refuses changes from that account.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, FileText, Flame, Gauge, MapPinned, MessageCircle, Rocket, Route, UsersRound, Search, Settings as Cog, Store, Trash2, Users } from "lucide-react";
 import { api } from "./api.js";
 import MapView from "./MapView.jsx";
@@ -106,6 +106,31 @@ function Filters({ data, reps, person, setPerson, outcome, setOutcome, setRange,
   ];
   // Only one preset lights up, even on a Sunday when "today" and "this week" are the same dates.
   const active = presets.find(([, from, to]) => data.from === from && data.to === to);
+  // The date boxes show what was picked straight away (the iPhone date wheel jumps
+  // back if the box waits for the server), then load it once the wheel stops.
+  const [pick, setPick] = useState({ from: data.from, to: data.to });
+  const timer = useRef(null);
+  useEffect(() => setPick({ from: data.from, to: data.to }), [data.from, data.to]);
+  const choose = (next) => {
+    const r = { ...pick, ...next };
+    if (r.from > r.to) r[next.from ? "to" : "from"] = next.from || next.to;
+    setPick(r);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setRange(r), 500);
+  };
+  useEffect(() => () => clearTimeout(timer.current), []);
+  // One tap to the day before / after (a single day is shown).
+  const step = (days) => {
+    const base = days < 0 ? pick.from : pick.to;
+    const d = new Date(base + "T00:00:00Z");
+    d.setUTCDate(d.getUTCDate() + days);
+    const day = d.toISOString().slice(0, 10);
+    if (day > t) return;
+    clearTimeout(timer.current);
+    setPick({ from: day, to: day });
+    setRange({ from: day, to: day });
+  };
+  const single = pick.from === pick.to;
   return (
     <div className="filters">
       <div className="chips even" role="group" aria-label="Dates">
@@ -115,14 +140,19 @@ function Filters({ data, reps, person, setPerson, outcome, setOutcome, setRange,
           </button>
         ))}
       </div>
+      <div className="day-step">
+        <button className="btn" onClick={() => step(-1)} aria-label="Day before">‹ Day before</button>
+        <b>{single ? fmtDay(pick.from) : `${fmtDay(pick.from)} – ${fmtDay(pick.to)}`}</b>
+        <button className="btn" onClick={() => step(1)} disabled={pick.to >= t} aria-label="Day after">Day after ›</button>
+      </div>
       <div className="two dates">
         <label className="field">
           From
-          <input type="date" value={data.from} max={data.to} onChange={(e) => e.target.value && setRange({ from: e.target.value, to: data.to })} />
+          <input type="date" value={pick.from} max={t} onChange={(e) => e.target.value && choose({ from: e.target.value })} />
         </label>
         <label className="field">
           To
-          <input type="date" value={data.to} min={data.from} max={t} onChange={(e) => e.target.value && setRange({ from: data.from, to: e.target.value })} />
+          <input type="date" value={pick.to} max={t} onChange={(e) => e.target.value && choose({ to: e.target.value })} />
         </label>
       </div>
       <div className="two">
@@ -162,8 +192,9 @@ function Live(ctx) {
       const running = d.start && !d.end;
       const newer = !d.at || h.date !== data.today || h.at > d.at;
       if (running && !newer) continue;
-      const note = running ? "" : d.end ? "after End day" : h.date === data.today ? "day not started" : "last seen " + fmtDay(h.date);
-      merged[email] = { ...d, lat: h.lat, lng: h.lng, at: h.at, note };
+      const fresh = h.date === data.today;
+      const note = !fresh ? `phone last seen ${fmtDay(h.date)} at ${h.at}` : running ? "" : d.end ? "after End day" : "day not started";
+      merged[email] = { ...d, lat: h.lat, lng: h.lng, at: h.at, note, stale: !fresh };
     }
     const days = isToday ? Object.fromEntries(Object.entries(merged).filter(([e]) => person === "all" || e === person)) : {};
     const shopList = data.shops.filter((s) => person === "all" || s.owner === person);

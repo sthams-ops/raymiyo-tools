@@ -11,6 +11,8 @@ import { loadTracks } from "../lib/track.js";
 import { loadProducts } from "../lib/products.js";
 import { settle } from "../lib/sync.js";
 
+const STARTED = String(Date.now());
+
 async function hereNow(users) {
   const all = await store.hall("field:here");
   return Object.fromEntries(Object.entries(all).filter(([email]) => users[email] && users[email].role === "rep" && users[email].active !== false));
@@ -87,6 +89,7 @@ export default async function handler(req, res) {
       trackDays,
       routes,
       board,
+      version: process.env.RAILWAY_DEPLOYMENT_ID || process.env.RAILWAY_GIT_COMMIT_SHA || STARTED,
       owner: OWNER,
       // Owner only: where each field user's phone is right now, even before Start day.
       here: me.email === OWNER && settings.alwaysLive ? await hereNow(users) : {},
