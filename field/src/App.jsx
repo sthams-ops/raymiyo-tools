@@ -65,16 +65,22 @@ function Signed() {
   const latest = useRef(0);
   const booted = useRef("");
   const outdated = useRef(false);
+  const [newVersion, setNewVersion] = useState(false);
+  // Load the newest version of the app. Location tracking is stopped first:
+  // the reloaded app starts it again, so the phone never runs two.
+  const update = useCallback(async () => {
+    outdated.current = false;
+    await stopTracking();
+    window.location.reload();
+  }, []);
   useEffect(() => {
     const back = async () => {
       if (document.visibilityState !== "visible" || !outdated.current) return;
-      outdated.current = false;
-      await stopTracking(); // the reloaded app starts it again, so the phone never runs two
-      window.location.reload();
+      await update();
     };
     document.addEventListener("visibilitychange", back);
     return () => document.removeEventListener("visibilitychange", back);
-  }, []);
+  }, [update]);
   const reload = useCallback(async () => {
     // Only the newest request may change the screen: when dates change quickly,
     // an older, slower answer must not overwrite the day just picked.
@@ -84,7 +90,14 @@ function Signed() {
       const next = await api.state(r && r.from, r && r.to);
       if (ask !== latest.current) return;
       // A newer version of the app was published: load it the next time the app comes back to the screen.
-      if (next.version && booted.current && next.version !== booted.current) outdated.current = true;
+      if (next.version && booted.current && next.version !== booted.current && !outdated.current) {
+        outdated.current = true;
+        setNewVersion(true);
+        // Office screens (owner, view-only) can sit open for days without being hidden,
+        // so they update straight away unless someone is typing.
+        const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+        if (next.me && next.me.role !== "rep" && document.visibilityState === "visible" && !typing) return update();
+      }
       booted.current = booted.current || next.version;
       setData(next);
       setStatus("in");
@@ -106,7 +119,7 @@ function Signed() {
       setProblem(e.message);
       setStatus((s) => (s === "in" ? "in" : "error"));
     }
-  }, []);
+  }, [update]);
 
   // Send whatever is waiting, then refresh. Runs when the app opens, when the
   // signal returns, when the app comes back to the front, and every 30 seconds.
@@ -193,6 +206,11 @@ function Signed() {
         <p className="banner offline" role="status">
           {offline ? `No signal. Showing what this phone saved at ${new Date(offline).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. ` : ""}
           {mine.length > 0 ? `${mine.length} ${mine.length === 1 ? "item is" : "items are"} saved on this phone and will send when the signal is back.` : offline ? "You can keep working. Check-ins are saved on this phone." : ""}
+        </p>
+      )}
+      {newVersion && (
+        <p className="banner update" role="status">
+          A new version of the app is ready. <button className="btn small solid" onClick={update}>Update now</button>
         </p>
       )}
       {!data.launch && (me.role === "rep" || tryField) && <p className="banner">Practice mode. Check-ins saved now are for learning and will be cleared before the real first day.</p>}

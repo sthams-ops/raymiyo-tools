@@ -687,3 +687,7 @@ button.stat.tap.on { box-shadow: inset 0 0 0 2px var(--brand); }
 .order-line .meta .warn { color: #b26b00; font-weight: 700; }
 .order-line .items { margin: 6px 0 0; font-size: 13px; }
 .order-line.gone .top { text-decoration: line-through; opacity: 0.6; }
+
+/* "A new version is ready" strip */
+.banner.update { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; }
+.banner.update .btn { margin-left: 10px; }

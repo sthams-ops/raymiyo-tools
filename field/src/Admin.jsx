@@ -182,7 +182,6 @@ function Live(ctx) {
   const { data, users, shops, visits, reps, person, setPerson, canEdit, reload, say } = ctx;
   const [sel, setSel] = useState(null);
   const [heatOn, setHeatOn] = useState(true);
-  const [period, setPeriod] = useState("today");
   const isToday = data.from === data.today && data.to === data.today;
   const mapData = useMemo(() => {
     // Owner only: phones seen before Start day or after End day show where they are now.
@@ -243,7 +242,9 @@ function Live(ctx) {
     return scoreboard(data.visits, people, data.settings.points);
   }, [data.visits, data.users, data.settings.points]);
   const rangeLabel = data.from === data.to ? fmtDay(data.from) : `${fmtDay(data.from)} – ${fmtDay(data.to)}`;
-  const listed = open === "orders" ? orders.concat(cancelled) : open === "new" ? visits.filter((v) => v.newShop) : open === "checkins" ? visits : [];
+  const listed = (open === "orders" ? orders.concat(cancelled) : open === "new" ? visits.filter((v) => v.newShop) : open === "checkins" ? visits : [])
+    .slice()
+    .sort((a, b) => (a.date + a.time < b.date + b.time ? -1 : 1));
   const many = data.from !== data.to;
 
   return (
