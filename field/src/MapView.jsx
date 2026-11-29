@@ -233,7 +233,7 @@ export default function MapView({ pins = [], dots = [], live = [], routes = [], 
       const el = document.createElement("div");
       el.className = "map-live";
       el.style.setProperty("--rep", l.color);
-      if (/day ended/.test(l.label)) el.className += " off";
+      if (/day ended|NOT LIVE/.test(l.label)) el.className += " off";
       el.innerHTML = `<span class='pulse'></span><span class='face'>${RIDER}</span><b class='ini'></b><img class='logo' src='/brand/raymiyo-mark.png' alt='' /><span class='tag'></span>`;
       el.querySelector(".ini").textContent = l.initial;
       el.querySelector(".tag").textContent = l.label;

@@ -192,9 +192,18 @@ function Live(ctx) {
       const running = d.start && !d.end;
       const newer = !d.at || h.date !== data.today || h.at > d.at;
       if (running && !newer) continue;
-      const fresh = h.date === data.today;
-      const note = !fresh ? `phone last seen ${fmtDay(h.date)} at ${h.at}` : running ? "" : d.end ? "after End day" : "day not started";
-      merged[email] = { ...d, lat: h.lat, lng: h.lng, at: h.at, note, stale: !fresh };
+      // A position is "live" only if the phone sent it in the last 20 minutes.
+      const ageMin = Number.isFinite(h.t) ? (Date.now() / 1000 - h.t) / 60 : Infinity;
+      const today = h.date === data.today;
+      const live = today && ageMin <= 20;
+      const rough = h.acc > 150 ? ` · rough, ±${h.acc >= 1000 ? (h.acc / 1000).toFixed(1) + " km" : h.acc + " m"}` : "";
+      const state = running ? "" : d.end ? " · after End day" : " · day not started";
+      const note = !today
+        ? `NOT LIVE · phone last seen ${fmtDay(h.date)} at ${h.at}`
+        : !live
+          ? `NOT LIVE · last update ${h.at}${state}`
+          : state.slice(3);
+      merged[email] = { ...d, lat: h.lat, lng: h.lng, at: h.at, note: note + rough, stale: !live };
     }
     const days = isToday ? Object.fromEntries(Object.entries(merged).filter(([e]) => person === "all" || e === person)) : {};
     const shopList = data.shops.filter((s) => person === "all" || s.owner === person);
