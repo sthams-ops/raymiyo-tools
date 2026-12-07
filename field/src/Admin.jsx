@@ -596,13 +596,16 @@ function Insights({ data, users, canEdit, reload, say }) {
 }
 
 /* ---------- Shops tab ---------- */
-// Where a shop stands, from every check-in since the app went live (see api/shopstats.js).
+// Where a shop stands right now (see api/shopstats.js): each shop is in exactly one of these.
 const SHOP_STATUS = [
-  ["ordered", "Ordered", "Took at least one order (not cancelled)"],
-  ["interested", "Interested", "No order yet, last answer was interested"],
-  ["no", "Not interested", "Last answer was no"],
-  ["absent", "Owner absent", "Owner was not there the last time"],
+  ["pending", "Awaiting delivery", "Order taken; CRM order not delivered yet"],
+  ["customer", "Delivered customers", "Every order delivered (CRM Delivered or delivered in the app)"],
+  ["interested", "Interested", "No order yet; last answer was interested"],
+  ["no", "Not interested", "No order yet; last answer was no"],
+  ["absent", "Owner absent", "No order yet; owner was not there the last time"],
+  ["cancelled", "Order cancelled", "Only orders that were cancelled in CRM"],
 ];
+const PILL = { pending: "Awaiting delivery", customer: "Customer", interested: "Interested", no: "Not interested", absent: "Owner absent", cancelled: "Order cancelled" };
 const COLD_DAYS = 14;
 
 function Shops({ data, users, canEdit, reload, say }) {
@@ -613,7 +616,7 @@ function Shops({ data, users, canEdit, reload, say }) {
   const [only, setOnly] = useState(""); // a summary number tapped: show just those shops
   const [stats, setStats] = useState(null);
   // Fetch the numbers again only when a shop or check-in changed (not on every 30-second refresh).
-  const shopKey = data.shops.length + "|" + data.shops.map((s) => (s.lastVisit || "") + s.orders + (s.active === false ? "x" : "")).join(",");
+  const shopKey = data.shops.length + "|" + data.shops.map((s) => (s.lastVisit || "") + s.orders + (s.active === false ? "x" : "") + (s.next ? s.next.step : "") + (s.dues || []).length).join(",");
   const [summary, setSummary] = useState(() => {
     try {
       return localStorage.getItem("field-shop-summary") !== "hide";
@@ -636,41 +639,36 @@ function Shops({ data, users, canEdit, reload, say }) {
     } catch {}
   };
 
-  const st = (s) => (stats && stats.stats[s.id]) || null;
-  const statusOf = (s) => {
-    const x = st(s);
-    if (!x) return "";
-    return x.status === "repeat" ? "ordered" : x.status;
-  };
   const today = data.today;
-  const cold = (s) => s.lastVisit && daysBetween(s.lastVisit, today) >= COLD_DAYS;
+  const st = (s) => (stats && stats.stats[s.id]) || null;
+  const statusOf = (s) => (st(s) ? st(s).status : "");
+  const ago = (d) => (d ? daysBetween(d, today) : null);
+  const cold = (s) => s.lastVisit && ago(s.lastVisit) >= COLD_DAYS;
   const overdue = (s) => s.next && s.next.due && s.next.due < today;
+  const owes = (s) => shopOwes(s) > 0;
   const inBranch = data.shops.filter((s) => branch === "all" || s.branch === branch);
   const activeShops = inBranch.filter((s) => s.active !== false);
 
   // The summary counts active shops of the account picked above.
   const count = (fn) => activeShops.filter(fn).length;
-  const sales = activeShops.reduce((t, s) => t + ((st(s) && st(s).value) || 0), 0);
-  const orders = activeShops.reduce((t, s) => t + ((st(s) && st(s).orders) || 0), 0);
-  const tiles = [
-    ...SHOP_STATUS.map(([k, label, hint]) => ({ k, label, hint, n: count((s) => statusOf(s) === k) })),
-    { k: "other", label: "Order cancelled / no check-in", hint: "Only cancelled orders, or no check-in since the app went live", n: count((s) => !SHOP_STATUS.some(([k]) => k === statusOf(s))) },
-    { k: "repeat", label: "Ordered 2+ times", hint: "Repeat buyers", n: count((s) => st(s) && st(s).orders > 1) },
-    { k: "week", label: "Visited last 7 days", hint: "Seen in the last 7 days", n: count((s) => s.lastVisit && daysBetween(s.lastVisit, today) < 7) },
-    { k: "cold", label: `No visit ${COLD_DAYS}+ days`, hint: "Going cold", n: count(cold) },
-    { k: "overdue", label: "Follow-up overdue", hint: "Next step date has passed", n: count(overdue) },
-  ];
+  const sum = (key) => activeShops.reduce((t, s) => t + ((st(s) && st(s)[key]) || 0), 0);
   const pass = {
-    ordered: (s) => statusOf(s) === "ordered",
-    interested: (s) => statusOf(s) === "interested",
-    no: (s) => statusOf(s) === "no",
-    absent: (s) => statusOf(s) === "absent",
-    other: (s) => !SHOP_STATUS.some(([k]) => k === statusOf(s)),
+    ...Object.fromEntries(SHOP_STATUS.map(([k]) => [k, (s) => statusOf(s) === k])),
     repeat: (s) => st(s) && st(s).orders > 1,
-    week: (s) => s.lastVisit && daysBetween(s.lastVisit, today) < 7,
+    owes,
+    week: (s) => s.lastVisit && ago(s.lastVisit) < 7,
     cold,
     overdue,
   };
+  const standing = SHOP_STATUS.map(([k, label, hint]) => ({ k, label, hint, n: count(pass[k]) })).filter((t) => t.k !== "cancelled" || t.n > 0);
+  const watch = [
+    { k: "overdue", label: "Follow-up overdue", hint: "The next step's date has passed", n: count(overdue), warn: true },
+    { k: "cold", label: `Not visited ${COLD_DAYS}+ days`, hint: "Last check-in was 14 or more days ago", n: count(cold), warn: true },
+    { k: "owes", label: "Payment due", hint: "Cheque not cleared or pay-later amount open", n: count(owes), warn: true },
+    { k: "repeat", label: "Ordered 2+ times", hint: "Repeat buyers", n: count(pass.repeat) },
+    { k: "week", label: "Visited last 7 days", hint: "Checked in during the last 7 days", n: count(pass.week) },
+  ];
+  const tiles = [...standing, ...watch];
 
   const list = inBranch
     .filter((s) => (showArchived ? s.active === false : s.active !== false))
@@ -679,6 +677,24 @@ function Shops({ data, users, canEdit, reload, say }) {
     .sort((a, b) => a.name.localeCompare(b.name));
   const picked = only && tiles.find((t) => t.k === only);
   const where = branch === "all" ? "All shops" : branchLabel(branch);
+  const tile = (t) => (
+    <button key={t.k} className={"sum-tile" + (only === t.k ? " on" : "") + (t.warn && t.n ? " warn" : "")} title={t.hint} onClick={() => setOnly(only === t.k ? "" : t.k)} disabled={!t.n && only !== t.k}>
+      <b>{t.n}</b>
+      <span>{t.label}</span>
+    </button>
+  );
+  // What the shop line says about its orders and visits, newest state first.
+  const story = (s) => {
+    const x = st(s);
+    const bits = [];
+    if (x && x.pending) bits.push(<span key="p" className="warn">{money(x.pendingValue)} {x.pendingState === "Approved" ? "approved" : "created"} in CRM, not delivered · ordered {fmtDay(x.pendingSince)} ({ago(x.pendingSince)}d)</span>);
+    if (x && x.delivered) bits.push(<span key="d">{x.delivered} delivered · {money(x.deliveredValue)}{x.lastDelivered ? " · last " + fmtDay(x.lastDelivered) : ""}</span>);
+    if (owes(s)) bits.push(<span key="o" className="warn">owes {money(shopOwes(s))}</span>);
+    if (x && x.cancelled) bits.push(<span key="c">{x.cancelled} cancelled</span>);
+    if (s.lastVisit) bits.push(<span key="v" className={cold(s) ? "warn" : ""}>last visit {fmtDay(s.lastVisit)}{ago(s.lastVisit) ? ` (${ago(s.lastVisit)}d ago)` : " (today)"}</span>);
+    if (s.next && s.next.due) bits.push(<span key="n" className={overdue(s) ? "warn" : ""}>next: {s.next.step} {fmtDay(s.next.due)}</span>);
+    return bits;
+  };
 
   return (
     <main className="shell single">
@@ -705,23 +721,21 @@ function Shops({ data, users, canEdit, reload, say }) {
               {summary && (
                 <>
                   {!stats ? (
-                    <p className="muted small">Counting…</p>
+                    <p className="muted small">Checking the latest order status in CRM…</p>
                   ) : stats.failed ? (
-                    <p className="error">The summary could not load. Pull to refresh.</p>
+                    <p className="error">The summary could not load. Tap refresh at the top.</p>
                   ) : (
                     <>
                       <p className="sum-line">
-                        <b>{where}</b>: {activeShops.length} active · {inBranch.length - activeShops.length} archived · {orders} orders · <b>{money(sales)}</b> sales
+                        <b>{where}</b>: {activeShops.length} active · {sum("orders")} orders · <b>{money(sum("value"))}</b> sold
+                        <br />
+                        <span className="muted">{money(sum("deliveredValue"))} delivered · <span className={sum("pendingValue") ? "warn" : ""}>{money(sum("pendingValue"))} not delivered yet</span></span>
                       </p>
-                      <div className="sum-tiles">
-                        {tiles.filter((t) => t.k !== "other" || t.n > 0).map((t) => (
-                          <button key={t.k} className={"sum-tile" + (only === t.k ? " on" : "") + (t.k === "cold" || t.k === "overdue" ? " warn" : "")} title={t.hint} onClick={() => setOnly(only === t.k ? "" : t.k)} disabled={!t.n && only !== t.k}>
-                            <b>{t.n}</b>
-                            <span>{t.label}</span>
-                          </button>
-                        ))}
-                      </div>
-                      <p className="muted small">Counts active shops from every check-in since the app went live. Cancelled CRM orders are left out. Tap a number to list those shops.</p>
+                      <h4 className="sum-head">Where they stand now</h4>
+                      <div className="sum-tiles">{standing.map(tile)}</div>
+                      <h4 className="sum-head">Needs attention</h4>
+                      <div className="sum-tiles">{watch.map(tile)}</div>
+                      <p className="muted small">From every check-in since go-live, with each order's latest status from CRM. Cancelled orders are left out. Tap a number to list those shops.</p>
                     </>
                   )}
                 </>
@@ -750,12 +764,11 @@ function Shops({ data, users, canEdit, reload, say }) {
                     <b>{s.name}</b>
                     <small>
                       {s.type}
-                      {s.area ? ", " + s.area : ""} · {s.branch ? branchLabel(s.branch) : "account not picked"} · {(st(s) && st(s).orders) ?? s.orders} orders
-                      {st(s) && st(s).value ? " · " + money(st(s).value) : ""}
-                      {s.lastVisit ? " · last visit " + s.lastVisit : ""}
+                      {s.area ? ", " + s.area : ""} · {s.branch ? branchLabel(s.branch) : "account not picked"}
                     </small>
+                    <small className="story">{story(s)}</small>
                   </span>
-                  <span className={"pill stage s-" + (statusOf(s) || "none")}>{statusOf(s) === "cancelled" ? "Order cancelled" : (SHOP_STATUS.find(([k]) => k === statusOf(s)) || [0, s.stage || "Prospect"])[1]}</span>
+                  <span className={"pill stage s-" + (statusOf(s) || "none")}>{PILL[statusOf(s)] || s.stage || "Prospect"}</span>
                 </button>
               )
             )}
