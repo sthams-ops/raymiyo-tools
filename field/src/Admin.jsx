@@ -596,22 +596,145 @@ function Insights({ data, users, canEdit, reload, say }) {
 }
 
 /* ---------- Shops tab ---------- */
+// Where a shop stands, from every check-in since the app went live (see api/shopstats.js).
+const SHOP_STATUS = [
+  ["ordered", "Ordered", "Took at least one order (not cancelled)"],
+  ["interested", "Interested", "No order yet, last answer was interested"],
+  ["no", "Not interested", "Last answer was no"],
+  ["absent", "Owner absent", "Owner was not there the last time"],
+];
+const COLD_DAYS = 14;
+
 function Shops({ data, users, canEdit, reload, say }) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(null);
   const [showArchived, setShowArchived] = useState(false);
-  const list = data.shops
+  const [branch, setBranch] = useState("all"); // "all" | "Kathmandu" | "Lalitpur"
+  const [only, setOnly] = useState(""); // a summary number tapped: show just those shops
+  const [stats, setStats] = useState(null);
+  // Fetch the numbers again only when a shop or check-in changed (not on every 30-second refresh).
+  const shopKey = data.shops.length + "|" + data.shops.map((s) => (s.lastVisit || "") + s.orders + (s.active === false ? "x" : "")).join(",");
+  const [summary, setSummary] = useState(() => {
+    try {
+      return localStorage.getItem("field-shop-summary") !== "hide";
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    let live = true;
+    api.shopStats().then((r) => live && setStats(r)).catch(() => live && setStats({ stats: {}, failed: true }));
+    return () => {
+      live = false;
+    };
+  }, [shopKey]);
+  const toggleSummary = () => {
+    const next = !summary;
+    setSummary(next);
+    try {
+      localStorage.setItem("field-shop-summary", next ? "show" : "hide");
+    } catch {}
+  };
+
+  const st = (s) => (stats && stats.stats[s.id]) || null;
+  const statusOf = (s) => {
+    const x = st(s);
+    if (!x) return "";
+    return x.status === "repeat" ? "ordered" : x.status;
+  };
+  const today = data.today;
+  const cold = (s) => s.lastVisit && daysBetween(s.lastVisit, today) >= COLD_DAYS;
+  const overdue = (s) => s.next && s.next.due && s.next.due < today;
+  const inBranch = data.shops.filter((s) => branch === "all" || s.branch === branch);
+  const activeShops = inBranch.filter((s) => s.active !== false);
+
+  // The summary counts active shops of the account picked above.
+  const count = (fn) => activeShops.filter(fn).length;
+  const sales = activeShops.reduce((t, s) => t + ((st(s) && st(s).value) || 0), 0);
+  const orders = activeShops.reduce((t, s) => t + ((st(s) && st(s).orders) || 0), 0);
+  const tiles = [
+    ...SHOP_STATUS.map(([k, label, hint]) => ({ k, label, hint, n: count((s) => statusOf(s) === k) })),
+    { k: "other", label: "Order cancelled / no check-in", hint: "Only cancelled orders, or no check-in since the app went live", n: count((s) => !SHOP_STATUS.some(([k]) => k === statusOf(s))) },
+    { k: "repeat", label: "Ordered 2+ times", hint: "Repeat buyers", n: count((s) => st(s) && st(s).orders > 1) },
+    { k: "week", label: "Visited last 7 days", hint: "Seen in the last 7 days", n: count((s) => s.lastVisit && daysBetween(s.lastVisit, today) < 7) },
+    { k: "cold", label: `No visit ${COLD_DAYS}+ days`, hint: "Going cold", n: count(cold) },
+    { k: "overdue", label: "Follow-up overdue", hint: "Next step date has passed", n: count(overdue) },
+  ];
+  const pass = {
+    ordered: (s) => statusOf(s) === "ordered",
+    interested: (s) => statusOf(s) === "interested",
+    no: (s) => statusOf(s) === "no",
+    absent: (s) => statusOf(s) === "absent",
+    other: (s) => !SHOP_STATUS.some(([k]) => k === statusOf(s)),
+    repeat: (s) => st(s) && st(s).orders > 1,
+    week: (s) => s.lastVisit && daysBetween(s.lastVisit, today) < 7,
+    cold,
+    overdue,
+  };
+
+  const list = inBranch
     .filter((s) => (showArchived ? s.active === false : s.active !== false))
+    .filter((s) => showArchived || !only || pass[only](s))
     .filter((s) => !q.trim() || (s.name + " " + (s.area || "")).toLowerCase().includes(q.trim().toLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name));
+  const picked = only && tiles.find((t) => t.k === only);
+  const where = branch === "all" ? "All shops" : branchLabel(branch);
+
   return (
     <main className="shell single">
       <section className="panel">
         <div className="card">
           <div className="head">
-            <h2>{showArchived ? "Archived shops" : `${list.length} shops`}</h2>
-            <button className="btn small" onClick={() => setShowArchived(!showArchived)}>{showArchived ? "Show active shops" : "Show archived"}</button>
+            <h2>{showArchived ? `Archived shops · ${list.length}` : `${list.length} shops`}</h2>
+            <button className="btn small" onClick={() => { setShowArchived(!showArchived); setOnly(""); }}>{showArchived ? "Show active shops" : "Show archived"}</button>
           </div>
+
+          <div className="radios" role="radiogroup" aria-label="Raymiyo account">
+            {[["all", "All"], ...BRANCHES.map((b) => [b, branchLabel(b)])].map(([k, label]) => (
+              <label key={k} className={branch === k ? "on" : ""}>
+                <input type="radio" name="shop-branch" value={k} checked={branch === k} onChange={() => { setBranch(k); setOnly(""); }} />
+                <span>{label}</span>
+                <small>{k === "all" ? data.shops.filter((s) => s.active !== false).length : data.shops.filter((s) => s.active !== false && s.branch === k).length}</small>
+              </label>
+            ))}
+          </div>
+
+          {!showArchived && (
+            <div className="shop-sum">
+              <button className="link" onClick={toggleSummary} aria-expanded={summary}>{summary ? "Hide summary" : "Show summary"}</button>
+              {summary && (
+                <>
+                  {!stats ? (
+                    <p className="muted small">Counting…</p>
+                  ) : stats.failed ? (
+                    <p className="error">The summary could not load. Pull to refresh.</p>
+                  ) : (
+                    <>
+                      <p className="sum-line">
+                        <b>{where}</b>: {activeShops.length} active · {inBranch.length - activeShops.length} archived · {orders} orders · <b>{money(sales)}</b> sales
+                      </p>
+                      <div className="sum-tiles">
+                        {tiles.filter((t) => t.k !== "other" || t.n > 0).map((t) => (
+                          <button key={t.k} className={"sum-tile" + (only === t.k ? " on" : "") + (t.k === "cold" || t.k === "overdue" ? " warn" : "")} title={t.hint} onClick={() => setOnly(only === t.k ? "" : t.k)} disabled={!t.n && only !== t.k}>
+                            <b>{t.n}</b>
+                            <span>{t.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                      <p className="muted small">Counts active shops from every check-in since the app went live. Cancelled CRM orders are left out. Tap a number to list those shops.</p>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {picked && (
+            <p className="filter-chip">
+              Showing: <b>{picked.label}</b> ({list.length}) <button className="link" onClick={() => setOnly("")}>Show all</button>
+            </p>
+          )}
+
           <label className="search">
             <Search size={18} />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search shops by name or area" aria-label="Search shops" />
@@ -627,10 +750,12 @@ function Shops({ data, users, canEdit, reload, say }) {
                     <b>{s.name}</b>
                     <small>
                       {s.type}
-                      {s.area ? ", " + s.area : ""} · {s.branch ? branchLabel(s.branch) : "account not picked"} · {s.orders} orders{s.lastVisit ? " · last visit " + s.lastVisit : ""}
+                      {s.area ? ", " + s.area : ""} · {s.branch ? branchLabel(s.branch) : "account not picked"} · {(st(s) && st(s).orders) ?? s.orders} orders
+                      {st(s) && st(s).value ? " · " + money(st(s).value) : ""}
+                      {s.lastVisit ? " · last visit " + s.lastVisit : ""}
                     </small>
                   </span>
-                  <span className="pill stage">{s.stage || "Prospect"}</span>
+                  <span className={"pill stage s-" + (statusOf(s) || "none")}>{statusOf(s) === "cancelled" ? "Order cancelled" : (SHOP_STATUS.find(([k]) => k === statusOf(s)) || [0, s.stage || "Prospect"])[1]}</span>
                 </button>
               )
             )}

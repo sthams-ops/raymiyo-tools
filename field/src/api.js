@@ -43,6 +43,7 @@ export const api = {
   shopDone: (id) => send("POST", "/api/shops", { id, action: "done" }),
   shopAct: (id, action, extra) => send("POST", "/api/shops", { id, action, ...extra }),
   saveShop: (shop) => send("PATCH", "/api/shops", shop),
+  shopStats: () => call("/api/shopstats"),
   admin: (op, payload) => send("POST", "/api/admin", { op, ...payload }),
   trackToken: () => send("POST", "/api/track", { action: "token" }),
   photo: (dataUrl) => send("POST", "/api/photo", { dataUrl }),
