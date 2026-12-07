@@ -161,7 +161,8 @@ export default async function handler(req, res) {
     await store.hset("field:shops", shop.id, shop);
     // The shop's Account in CRM moves under the Raymiyo account picked.
     let crm = "";
-    if (moved && shop.crmId) {
+    // skipCrm: the office is only copying what CRM already says (no need to write it back).
+    if (moved && shop.crmId && !b.skipCrm) {
       const r = await syncBranch(shop).catch((e) => ({ status: "error", detail: e.message }));
       crm = r && r.status === "error" ? "The shop was saved here, but CRM did not update. Try again in a minute." : "";
     }
