@@ -8,7 +8,7 @@ import { loadSettings, stageFor } from "../lib/data.js";
 import { when, nepal, addDays, isDate } from "../lib/time.js";
 import { syncVisit, cancelVisit } from "../lib/crm.js";
 import { replay } from "../lib/idem.js";
-import { OUTCOMES, NEXT_STEPS, CONTACT_ROLES, distanceMeters, visitPoints, phoneKey, findDuplicate, orderTotals } from "../shared/rules.js";
+import { OUTCOMES, NEXT_STEPS, CONTACT_ROLES, distanceMeters, visitPoints, phoneKey, findDuplicate, orderTotals, readBranch } from "../shared/rules.js";
 import { loadProducts } from "../lib/products.js";
 
 const TERMS = ["Cash", "Credit (Cheque)"];
@@ -114,6 +114,8 @@ async function create(req, res) {
 
   const settings = await loadSettings();
   const { date, time, month } = nepal(when(b.at));
+  // Kathmandu or Lalitpur Raymiyo: picked on every check-in (older app versions may not send it).
+  const branch = readBranch(b.branch);
   let shop;
   let newShop = false;
   const phone = phoneKey(b.phone);
@@ -154,6 +156,7 @@ async function create(req, res) {
     };
     newShop = true;
   }
+  if (branch) shop.branch = branch;
 
   // With the CRM product list on hand an order is taken product by product.
   const products = b.outcome === "order" ? (await loadProducts()).list : [];
@@ -172,6 +175,7 @@ async function create(req, res) {
     shopId: shop.id,
     shopName: shop.name,
     area: shop.area,
+    branch: shop.branch || "",
     outcome: b.outcome,
     value: order.value,
     terms: order.terms,

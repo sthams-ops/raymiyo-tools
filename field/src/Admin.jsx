@@ -8,7 +8,7 @@ import { chatTarget, openChat } from "./Chat.jsx";
 import { Avatar, Board, VisitRow, VisitFacts, FocusList, fmtDay, PERIODS } from "./ui.jsx";
 import { buildMapData, indexBy, weekStartOf, dayBefore, routeStats, checkins } from "./mapdata.js";
 import { toRows, downloadCsv, downloadPdf } from "./export.js";
-import { COLORS, OUTCOMES, ROLES, money, scoreboard, focusList, coach, shopOwes, daysBetween } from "../shared/rules.js";
+import { BRANCHES, branchLabel, COLORS, OUTCOMES, ROLES, money, scoreboard, focusList, coach, shopOwes, daysBetween } from "../shared/rules.js";
 
 const TABS = [
   ["live", "Map", MapPinned],
@@ -352,6 +352,7 @@ function OrderLine({ v, shop, user, showDate, onClick }) {
         <span>{showDate ? fmtDay(v.date) + " " : ""}{v.time}</span>
         {(shop && shop.area) || v.area ? <span>{(shop && shop.area) || v.area}</span> : null}
         <span>{v.terms || "Cash"}</span>
+        {(shop && shop.branch) || v.branch ? <span>{branchLabel((shop && shop.branch) || v.branch)}</span> : <span className="warn">Raymiyo account not picked</span>}
         {v.cancelled ? <span className="bad">Cancelled in CRM</span> : v.soStatus ? <span>CRM: {v.soStatus}</span> : v.soId ? <span>In CRM</span> : <span className="warn">Not in CRM yet</span>}
         {v.newShop ? <span>New shop</span> : null}
       </div>
@@ -626,7 +627,7 @@ function Shops({ data, users, canEdit, reload, say }) {
                     <b>{s.name}</b>
                     <small>
                       {s.type}
-                      {s.area ? ", " + s.area : ""} · {s.orders} orders{s.lastVisit ? " · last visit " + s.lastVisit : ""}
+                      {s.area ? ", " + s.area : ""} · {s.branch ? branchLabel(s.branch) : "account not picked"} · {s.orders} orders{s.lastVisit ? " · last visit " + s.lastVisit : ""}
                     </small>
                   </span>
                   <span className="pill stage">{s.stage || "Prospect"}</span>
@@ -642,7 +643,7 @@ function Shops({ data, users, canEdit, reload, say }) {
 }
 
 function ShopForm({ shop, data, canEdit, reload, say, close }) {
-  const [f, setF] = useState({ name: shop.name, type: shop.type, area: shop.area || "", phone: shop.phone || "", owner: shop.owner, terms: shop.terms || "", margin: shop.margin ?? "" });
+  const [f, setF] = useState({ name: shop.name, type: shop.type, area: shop.area || "", phone: shop.phone || "", owner: shop.owner, terms: shop.terms || "", margin: shop.margin ?? "", branch: shop.branch || "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [sure, setSure] = useState(false);
@@ -664,9 +665,9 @@ function ShopForm({ shop, data, canEdit, reload, say, close }) {
     setBusy(true);
     setErr("");
     try {
-      await api.saveShop({ id: shop.id, ...patch });
+      const r = await api.saveShop({ id: shop.id, ...patch, branch: patch.branch || undefined });
       await reload();
-      say(done);
+      say((r && r.crm) || done);
       close();
     } catch (e) {
       setErr(e.message);
@@ -703,6 +704,13 @@ function ShopForm({ shop, data, canEdit, reload, say, close }) {
           </select>
         </label>
       </div>
+      <label className="field">
+        Raymiyo account (CRM parent)
+        <select value={f.branch} disabled={!canEdit} onChange={(e) => setF({ ...f, branch: e.target.value })}>
+          {!f.branch && <option value="">Not picked yet</option>}
+          {BRANCHES.map((b) => <option key={b} value={b}>{branchLabel(b)}</option>)}
+        </select>
+      </label>
       {input("margin", `Margin, % off our price (maximum ${data.settings.maxMargin})`, { inputMode: "decimal" })}
       <label className="field">
         Belongs to

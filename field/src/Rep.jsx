@@ -8,7 +8,7 @@ import MapView from "./MapView.jsx";
 import { Board, VisitRow, VisitFacts, FocusList, firstName, PERIODS } from "./ui.jsx";
 import { buildMapData, indexBy } from "./mapdata.js";
 import { isAndroidApp, startTracking } from "./tracking.js";
-import { CONTACT_ROLES, OUTCOMES, distanceMeters, visitPoints, focusList, findDuplicate, phoneKey, orderTotals, shopOwes, money } from "../shared/rules.js";
+import { BRANCHES, branchLabel, CONTACT_ROLES, OUTCOMES, distanceMeters, visitPoints, focusList, findDuplicate, phoneKey, orderTotals, shopOwes, money } from "../shared/rules.js";
 
 const fmtDist = (m) => (m < 1000 ? m + " m" : (m / 1000).toFixed(1) + " km");
 
@@ -128,6 +128,9 @@ export default function Rep({ data, reload, say, waiting = [] }) {
   }
 
   async function save() {
+    const pickedShop = draft.isNew ? null : shops[draft.shopId];
+    const branch = draft.branch !== undefined ? draft.branch : (pickedShop && pickedShop.branch) || "";
+    if (!BRANCHES.includes(branch)) return setErr("Pick Kathmandu Raymiyo or Lalitpur Raymiyo for this shop.");
     if (!draft.outcome) return setErr("Pick what happened at the shop.");
     if (draft.outcome !== "absent" && (draft.contact || "").trim().length < 2) return setErr("Type the name of the person you talked to.");
     const value = Number(String(draft.value || "").replace(/[^0-9]/g, ""));
@@ -154,6 +157,7 @@ export default function Rep({ data, reload, say, waiting = [] }) {
         "visit",
         {
           ...shopPart,
+          branch,
           outcome: draft.outcome,
           value,
           items: draft.outcome === "order" ? items : [],
@@ -286,6 +290,7 @@ export default function Rep({ data, reload, say, waiting = [] }) {
               <p className="eyebrow">
                 {shop.type}
                 {shop.area ? ", " + shop.area : ""}
+                {shop.branch ? " · " + branchLabel(shop.branch) : ""}
                 {draft.isNew ? " · new shop" : ""}
               </p>
               <h2>{shop.name}</h2>
@@ -297,6 +302,19 @@ export default function Rep({ data, reload, say, waiting = [] }) {
                 <small>This shop has no number saved yet. Ask the owner.</small>
               </label>
             )}
+            <label className="field">
+              <h3>Raymiyo account for this shop <span className="req">required</span></h3>
+              <select
+                value={draft.branch !== undefined ? draft.branch : shop.branch || ""}
+                onChange={(e) => set({ branch: e.target.value })}
+                className={(draft.branch !== undefined ? draft.branch : shop.branch) ? "" : "need"}
+                aria-label="Raymiyo account for this shop"
+              >
+                <option value="" disabled>Choose Kathmandu or Lalitpur</option>
+                {BRANCHES.map((b) => <option key={b} value={b}>{branchLabel(b)}</option>)}
+              </select>
+              <small>The shop is saved under this account in CRM.</small>
+            </label>
             <div>
               <h3>Who did you talk to?{draft.outcome === "absent" ? " (optional)" : ""}</h3>
               <label className="field">

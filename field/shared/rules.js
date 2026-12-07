@@ -5,6 +5,12 @@
 // Who the field user spoke to at the shop.
 export const CONTACT_ROLES = ["Owner", "Staff", "Manager"];
 
+// Which Raymiyo account a shop is served from. In CRM each shop's Account sits
+// under the matching parent: "Kathmandu Raymiyo Trading Pvt Ltd" or "Lalitpur Raymiyo Trading Pvt Ltd".
+export const BRANCHES = ["Kathmandu", "Lalitpur"];
+export const branchLabel = (b) => (b ? `${b} Raymiyo` : "");
+export const readBranch = (b) => (BRANCHES.includes(b) ? b : "");
+
 export const OUTCOMES = {
   order: "Order taken",
   interested: "Interested",

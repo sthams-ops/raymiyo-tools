@@ -75,6 +75,7 @@ export function syncVisit(visit, shop, user, points = 0, doneCrmId = "") {
     shop_area: shop.area || "",
     shop_phone: shop.phone || "",
     shop_stage: shop.stage || "",
+    shop_branch: shop.branch || "",
     crm_account_id: shop.crmId || "",
     new_shop: !!visit.newShop,
     first_order: !!visit.first,
@@ -101,6 +102,12 @@ export function syncVisit(visit, shop, user, points = 0, doneCrmId = "") {
     latitude: round6(visit.lat),
     longitude: round6(visit.lng),
   });
+}
+
+// Moves the shop's Account under Kathmandu or Lalitpur Raymiyo in CRM (office changed it in the app).
+export function syncBranch(shop) {
+  if (!shop.crmId || !shop.branch) return Promise.resolve({ status: "skipped" });
+  return send({ action: "branch", crm_account_id: shop.crmId, shop_branch: shop.branch });
 }
 
 // Marks the Shop Visit as cancelled in CRM when an admin deletes the check-in.

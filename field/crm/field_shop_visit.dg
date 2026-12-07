@@ -1,6 +1,8 @@
 string standalone.field_shop_visit(string crmAPIRequest)
 {
 	KTM_PARENT = "6482577000019816015";
+	LTP_PARENT = "6482577000017027065";
+	B2C_HOUSE = "6482577000001038206";
 	// CRM users by app email, so each visit is owned by the person who made it.
 	// Add a line here when a new field user joins.
 	owners = Map();
@@ -40,6 +42,22 @@ string standalone.field_shop_visit(string crmAPIRequest)
 				}
 			}
 			out.put("products",prodList);
+			return out.toString();
+		}
+		// ---- The office moved a shop to Kathmandu or Lalitpur Raymiyo in the app ----
+		if(action == "branch")
+		{
+			bAcc = ifnull(p.get("crm_account_id"),"").toString();
+			bName = ifnull(p.get("shop_branch"),"");
+			if(bAcc != "" && bAcc != KTM_PARENT && bAcc != LTP_PARENT && bAcc != B2C_HOUSE && (bName == "Kathmandu" || bName == "Lalitpur"))
+			{
+				bMap = Map();
+				bMap.put("Parent_Account",if(bName == "Lalitpur",LTP_PARENT,KTM_PARENT));
+				bMap.put("Area",bName);
+				bRes = zoho.crm.updateRecord("Accounts",bAcc.toLong(),bMap);
+				out.put("account_id",bAcc);
+				out.put("branch",bName);
+			}
 			return out.toString();
 		}
 		// ---- The app asks what is still unpaid on some orders ----
@@ -220,6 +238,13 @@ string standalone.field_shop_visit(string crmAPIRequest)
 		}
 		accId = ifnull(p.get("crm_account_id"),"");
 		stage = ifnull(p.get("shop_stage"),"");
+		// Kathmandu or Lalitpur Raymiyo, picked by the field user at the check-in.
+		branch = ifnull(p.get("shop_branch"),"");
+		if(branch != "Kathmandu" && branch != "Lalitpur")
+		{
+			branch = "";
+		}
+		parentId = if(branch == "Lalitpur",LTP_PARENT,KTM_PARENT);
 		// ---- The follow-up was ticked off in the app ----
 		if(action == "done")
 		{
@@ -292,7 +317,7 @@ string standalone.field_shop_visit(string crmAPIRequest)
 				for each  accRec in foundAccs
 				{
 					par = accRec.get("Parent_Account");
-					if(accId == "" && par != null && par.get("id").toString() == KTM_PARENT)
+					if(accId == "" && par != null && (par.get("id").toString() == KTM_PARENT || par.get("id").toString() == LTP_PARENT))
 					{
 						accId = accRec.get("id").toString();
 					}
@@ -334,11 +359,11 @@ string standalone.field_shop_visit(string crmAPIRequest)
 		{
 			acc = Map();
 			acc.put("Account_Name",shopName);
-			acc.put("Parent_Account",KTM_PARENT);
+			acc.put("Parent_Account",parentId);
 			acc.put("Account_Type",shopType);
 			acc.put("Scope","B2B");
-			acc.put("Area","Kathmandu");
-			acc.put("Billing_City","Kathmandu");
+			acc.put("Area",if(branch == "Lalitpur","Lalitpur","Kathmandu"));
+			acc.put("Billing_City",if(branch == "Lalitpur","Lalitpur","Kathmandu"));
 			acc.put("Billing_Street",ifnull(p.get("shop_area"),""));
 			acc.put("Active",true);
 			if(phone != "")
@@ -381,6 +406,29 @@ string standalone.field_shop_visit(string crmAPIRequest)
 		{
 			accUpd.put("Payment_Terms",terms);
 		}
+		// The shop sits under the Raymiyo account picked in the app (never moves a distributor or a Raymiyo account itself).
+		if(branch != "" && accId != KTM_PARENT && accId != LTP_PARENT && accId != B2C_HOUSE)
+		{
+			try
+			{
+				accNow = zoho.crm.getRecordById("Accounts",accId.toLong());
+				parNow = accNow.get("Parent_Account");
+				parNowId = "";
+				if(parNow != null && parNow.get("id") != null)
+				{
+					parNowId = parNow.get("id").toString();
+				}
+				typeNow = ifnull(accNow.get("Account_Type"),"").toString();
+				if(parNowId != parentId && (parNowId == KTM_PARENT || parNowId == LTP_PARENT || (parNowId == "" && typeNow != "Distributor")))
+				{
+					accUpd.put("Parent_Account",parentId);
+					accUpd.put("Area",branch);
+				}
+			}
+			catch (e10)
+			{
+			}
+		}
 		updDone = zoho.crm.updateRecord("Accounts",accId.toLong(),accUpd);
 		// ---- An order with products becomes a Sales Order, once ----
 		soId = ifnull(p.get("crm_so_id"),"").toString();
@@ -393,7 +441,7 @@ string standalone.field_shop_visit(string crmAPIRequest)
 			soMap.put("Sales_Order_Type","B2B");
 			soMap.put("Status","Created");
 			soMap.put("Discount",ifnull(p.get("discount"),0));
-			soMap.put("Billing_City","Kathmandu");
+			soMap.put("Billing_City",if(branch == "Lalitpur","Lalitpur","Kathmandu"));
 			soMap.put("Billing_Street",ifnull(p.get("shop_area"),""));
 			soMap.put("Billing_Country","Nepal");
 			soMap.put("Description","From the Raymiyo Field app. Check-in " + visitKey + " by " + ifnull(p.get("rep_name"),repEmail) + ". Shop margin " + ifnull(p.get("margin"),0) + "%.");

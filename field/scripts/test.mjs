@@ -50,7 +50,7 @@ let r = await call("visits", { as: "divash", method: "POST", body: { shopName: "
 ok(r.code === 400, "check-in without GPS is refused");
 r = await call("visits", { as: "divash", method: "POST", body: { shopName: "Test Kirana", shopType: "Retailer", area: "Kalimati", outcome: "order", value: 0, ...KALIMATI } });
 ok(r.code === 400, "order needs an amount");
-r = await call("visits", { as: "divash", method: "POST", body: { shopName: "Test Kirana", shopType: "Retailer", area: "Kalimati", outcome: "order", value: 8400, terms: "Cash", brands: ["Chicool", "Made up"], note: "  two   cartons ", contact: "  Ram  Shrestha ", contactRole: "Boss", phone: "+977 9811111111", ...KALIMATI } });
+r = await call("visits", { as: "divash", method: "POST", body: { shopName: "Test Kirana", shopType: "Retailer", area: "Kalimati", outcome: "order", value: 8400, terms: "Cash", brands: ["Chicool", "Made up"], note: "  two   cartons ", contact: "  Ram  Shrestha ", contactRole: "Boss", phone: "+977 9811111111", branch: "Lalitpur", ...KALIMATI } });
 const noPhone = await call("visits", { as: "divash", method: "POST", body: { shopName: "No Phone Shop", outcome: "no", ...KALIMATI } });
 ok(r.code === 200 && r.data.visit.newShop && r.data.visit.first, "new shop with a first order saves");
 ok(r.data.visit.brands.join() === "Chicool" && r.data.visit.note === "two cartons", "brands and note are cleaned");
@@ -60,7 +60,14 @@ ok(r.data.shop.stage === "First Order" && r.data.shop.orders === 1 && r.data.sho
 ok(noPhone.code === 400, "new shop without a phone number is refused");
 ok(r.data.shop.phone === "9811111111", "phone is saved as digits without the country code");
 ok(r.data.shop.next && r.data.shop.next.step === "Deliver order", "an order leaves a delivery to do");
+ok(r.data.shop.branch === "Lalitpur" && r.data.visit.branch === "Lalitpur", "Kathmandu/Lalitpur Raymiyo pick is saved on the shop and the check-in");
 const shopId = r.data.shop.id;
+{
+  const bad = await call("shops", { as: "mijesh", method: "PATCH", body: { id: shopId, branch: "Pokhara" } });
+  ok(bad.code === 400, "only Kathmandu or Lalitpur Raymiyo can be picked");
+  const moved = await call("shops", { as: "mijesh", method: "PATCH", body: { id: shopId, branch: "Kathmandu" } });
+  ok(moved.code === 200 && moved.data.shop.branch === "Kathmandu", "office can move a shop to the other Raymiyo account");
+}
 {
   // duplicates
   let d = await call("visits", { as: "sajina", method: "POST", body: { shopName: "Another Name", phone: "9811111111", outcome: "no", lat: 27.75, lng: 85.35 } });

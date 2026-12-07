@@ -3,11 +3,11 @@
 //          payment terms, or archives it (active: false).
 import { store } from "../lib/store.js";
 import { guard, readBody, clean, fail, loadUsers } from "../lib/auth.js";
-import { doneVisit, syncVisit, sendPayment } from "../lib/crm.js";
+import { doneVisit, syncVisit, sendPayment, syncBranch } from "../lib/crm.js";
 import { loadSettings } from "../lib/data.js";
 import { nepal, when, addDays, isDate } from "../lib/time.js";
 import { replay } from "../lib/idem.js";
-import { phoneKey, findDuplicate, visitPoints } from "../shared/rules.js";
+import { phoneKey, findDuplicate, visitPoints, readBranch } from "../shared/rules.js";
 
 const PHOTO = /^(https:\/\/[^\s]+|\/photos\/[\w\-\/]+\.jpg)$/;
 const visitKey = (id) => "field:visits:" + String(id).slice(0, 7);
@@ -143,6 +143,13 @@ export default async function handler(req, res) {
       if (!Number.isFinite(m) || m < 0 || m > max) return res.status(400).json({ error: `The margin must be between 0 and ${max}%.` });
       shop.margin = m;
     }
+    let moved = false;
+    if (b.branch != null) {
+      const branch = readBranch(b.branch);
+      if (!branch) return res.status(400).json({ error: "Pick Kathmandu Raymiyo or Lalitpur Raymiyo." });
+      moved = branch !== shop.branch;
+      shop.branch = branch;
+    }
     if (b.terms != null) shop.terms = ["Cash", "Credit (Cheque)"].includes(b.terms) ? b.terms : "";
     if (b.active != null) shop.active = !!b.active;
     if (b.owner != null) {
@@ -152,7 +159,13 @@ export default async function handler(req, res) {
       shop.owner = owner.email;
     }
     await store.hset("field:shops", shop.id, shop);
-    res.json({ shop });
+    // The shop's Account in CRM moves under the Raymiyo account picked.
+    let crm = "";
+    if (moved && shop.crmId) {
+      const r = await syncBranch(shop).catch((e) => ({ status: "error", detail: e.message }));
+      crm = r && r.status === "error" ? "The shop was saved here, but CRM did not update. Try again in a minute." : "";
+    }
+    res.json({ shop, crm });
   } catch (e) {
     fail(res, e);
   }

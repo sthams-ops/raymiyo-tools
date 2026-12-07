@@ -691,3 +691,7 @@ button.stat.tap.on { box-shadow: inset 0 0 0 2px var(--brand); }
 /* "A new version is ready" strip */
 .banner.update { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; }
 .banner.update .btn { margin-left: 10px; }
+
+/* Kathmandu / Lalitpur Raymiyo pick on the check-in */
+.req { margin-left: 6px; font-size: 11px; font-weight: 700; color: var(--bad); vertical-align: middle; }
+select.need { box-shadow: inset 0 0 0 2px var(--bad); }
