@@ -121,9 +121,30 @@ const visit1 = r.data.visit.id;
   ok(o.code === 200 && o.data.visit.subtotal === 8800 && o.data.visit.discount === 2200 && o.data.visit.value === 6600, "order total uses CRM prices and the shop margin");
   ok(o.data.shop.margin === 25 && o.data.visit.items.length === 2, "margin is remembered for the shop, unknown products dropped");
   const sid = o.data.shop.id;
+  {
+    // field users can change their own open orders; a delivered order is locked
+    const vid = o.data.visit.id;
+    let st2 = await call("state", { as: "sajina" });
+    ok(st2.data.openOrders.some((v) => v.id === vid), "open orders list the order");
+    let e = await call("visits", { as: "divash", method: "PATCH", body: { action: "editOrder", id: vid, items: [{ id: "111", qty: 1 }], margin: 25 } });
+    ok(e.code === 403, "nobody else can change a field user's order");
+    e = await call("visits", { as: "sajina", method: "PATCH", body: { action: "editOrder", id: vid, items: [{ id: "111", qty: 2 }, { id: "222", qty: 1 }], margin: 10, terms: "Credit (Cheque)" } });
+    ok(e.code === 200 && e.data.visit.value === 3510 && e.data.visit.items.length === 2 && e.data.visit.terms === "Credit (Cheque)" && e.data.visit.edits.length === 1 && e.data.visit.edits[0].from === 6600, "order edit recalculates from CRM prices and keeps a history");
+    const key = "field:visits:" + nepal().month;
+    await store.hset(key, vid, { ...(await store.hget(key, vid)), soStatus: "Delivered" });
+    e = await call("visits", { as: "sajina", method: "PATCH", body: { action: "editOrder", id: vid, items: [{ id: "111", qty: 9 }], margin: 10 } });
+    ok(e.code === 409 && e.data.locked, "a delivered order cannot be changed");
+    st2 = await call("state", { as: "sajina" });
+    ok(!st2.data.openOrders.some((v) => v.id === vid), "delivered orders leave the open list");
+    await store.hset(key, vid, { ...(await store.hget(key, vid)), soStatus: "Created", invoiced: true });
+    e = await call("visits", { as: "sajina", method: "PATCH", body: { action: "editOrder", id: vid, items: [{ id: "111", qty: 9 }], margin: 10 } });
+    ok(e.code === 409, "an invoiced order cannot be changed");
+    await store.hset(key, vid, { ...(await store.hget(key, vid)), invoiced: false, soStatus: "" });
+    o = { data: { visit: await store.hget(key, vid) } };
+  }
   const day = (n) => new Date(Date.now() + 345 * 60000 + n * 86400000).toISOString().slice(0, 10);
   o = await call("shops", { as: "sajina", method: "POST", body: { id: sid, action: "deliver", pay: { type: "later", date: day(5) } } });
-  ok(o.code === 200 && o.data.shop.dues[0].type === "later" && o.data.shop.dues[0].amount === 6600, "pay later leaves a collection to do");
+  ok(o.code === 200 && o.data.shop.dues[0].type === "later" && o.data.shop.dues[0].amount === 3510, "pay later leaves a collection to do");
   o = await call("shops", { as: "sajina", method: "POST", body: { id: sid, action: "collect", visitId: o.data.visit.id, pay: { type: "cash" } } });
   ok(o.code === 200 && o.data.shop.dues.length === 0 && o.data.visit.pay.type === "cash", "cash collected clears the due");
   for (const [id, v] of Object.entries(await store.hall("field:visits:" + nepal().month))) if (v.shopId === sid) await store.hdel("field:visits:" + nepal().month, id);

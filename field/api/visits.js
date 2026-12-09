@@ -6,9 +6,9 @@ import { store } from "../lib/store.js";
 import { guard, loadUsers, readBody, clean, fail, rid } from "../lib/auth.js";
 import { loadSettings, stageFor } from "../lib/data.js";
 import { when, nepal, addDays, isDate } from "../lib/time.js";
-import { syncVisit, cancelVisit } from "../lib/crm.js";
+import { syncVisit, cancelVisit, editOrderCrm } from "../lib/crm.js";
 import { replay } from "../lib/idem.js";
-import { OUTCOMES, NEXT_STEPS, CONTACT_ROLES, distanceMeters, visitPoints, phoneKey, findDuplicate, orderTotals, readBranch } from "../shared/rules.js";
+import { OUTCOMES, NEXT_STEPS, CONTACT_ROLES, distanceMeters, visitPoints, phoneKey, findDuplicate, orderTotals, readBranch, orderLock } from "../shared/rules.js";
 import { loadProducts } from "../lib/products.js";
 
 const TERMS = ["Cash", "Credit (Cheque)"];
@@ -92,7 +92,7 @@ async function pushToCrm(key, visit, shop, user, settings, doneCrmId = "") {
 export default async function handler(req, res) {
   try {
     if (req.method === "POST") return await create(req, res);
-    if (req.method === "PATCH") return await update(req, res);
+    if (req.method === "PATCH") return readBody(req).action === "editOrder" ? await editOrder(req, res) : await update(req, res);
     if (req.method === "DELETE") return await remove(req, res);
     res.status(405).json({ error: "Method not allowed" });
   } catch (e) {
@@ -233,9 +233,12 @@ async function update(req, res) {
   if (!visit) return res.status(404).json({ error: "That check-in was not found." });
   if (!OUTCOMES[b.outcome]) return bad(res, "Pick what happened at the shop.");
   if (visit.soId && b.outcome !== "order") return bad(res, "This order is already a Sales Order in CRM. Cancel it in CRM first, then delete the check-in here.");
+  // Delivered, invoiced or cancelled orders keep their amount and payment; notes and contact can still be fixed.
+  const locked = visit.outcome === "order" && orderLock(visit);
+  if (locked && (b.outcome !== "order" || (!(visit.items && visit.items.length) && b.value != null && Math.round(Number(b.value)) !== Math.round(visit.value)) || (b.terms && b.terms !== visit.terms))) return res.status(409).json({ error: locked, locked: true });
   // An order taken product by product keeps its products and amount.
   const itemised = visit.items && visit.items.length && b.outcome === "order";
-  const order = itemised ? { value: visit.value, terms: TERMS.includes(b.terms) ? b.terms : visit.terms } : readOrder(b, res);
+  const order = itemised || locked ? { value: visit.value, terms: locked ? visit.terms : TERMS.includes(b.terms) ? b.terms : visit.terms } : readOrder(b, res);
   if (!order) return;
   if (!itemised) for (const k of ["items", "margin", "subtotal", "discount"]) delete visit[k];
 
@@ -267,6 +270,59 @@ async function update(req, res) {
   const users = await loadUsers();
   await pushToCrm(key, visit, shop || { id: visit.shopId, name: visit.shopName, area: visit.area }, users[visit.rep] || { email: visit.rep, name: visit.rep }, await loadSettings());
   res.json({ visit });
+}
+
+// A field user (their own orders) or the admin changes the products, margin or payment of an
+// order. Allowed only while CRM has it as Created or Approved and not invoiced; CRM is changed
+// first and the app only saves when CRM took it, so the two never disagree.
+async function editOrder(req, res) {
+  const me = await guard(req, res, ["rep", "admin"]);
+  if (!me) return;
+  const b = readBody(req);
+  const { key, visit } = await find(b.id);
+  if (!visit) return res.status(404).json({ error: "That order was not found. Refresh and try again." });
+  if (me.role === "rep" && visit.rep !== me.email) return res.status(403).json({ error: "You can only change your own orders." });
+  const lock = orderLock(visit);
+  if (lock) return res.status(409).json({ error: lock, locked: true });
+  const products = (await loadProducts()).list;
+  if (!products.length) return bad(res, "The product list is not loaded yet. Try again in a minute.");
+  const settings = await loadSettings();
+  const order = readItems(b, res, products, settings.maxMargin, visit.margin);
+  if (!order) return;
+
+  const before = { value: visit.value, items: visit.items || [], margin: visit.margin, terms: visit.terms };
+  const next = { ...visit, items: order.items, margin: order.margin, subtotal: order.subtotal, discount: order.discount, value: order.value, terms: order.terms };
+  delete next.appValue;
+  const users = await loadUsers();
+  const user = users[visit.rep] || { email: visit.rep, name: visit.rep };
+  const editor = users[me.email] || me;
+
+  if (visit.soId) {
+    const crm = await editOrderCrm(next, editor);
+    if (crm.status === "locked") {
+      // CRM says it moved on (delivered, invoiced or cancelled): remember that and refuse.
+      await store.hset(key, visit.id, { ...visit, soStatus: crm.soStatus || visit.soStatus, invoiced: visit.invoiced || crm.invoiced });
+      return res.status(409).json({ error: crm.detail, locked: true });
+    }
+    if (crm.status !== "ok") return res.status(502).json({ error: (crm.detail ? crm.detail + " " : "") + "Nothing was changed. Try again in a minute." });
+    if (crm.soStatus) next.soStatus = crm.soStatus;
+  }
+  const { date, time } = nepal();
+  next.edits = [...(visit.edits || []), { at: date, time, by: me.email, from: before.value, to: next.value }].slice(-20);
+  next.editedBy = me.email;
+
+  const shop = await store.hget("field:shops", visit.shopId);
+  if (shop) {
+    shop.margin = order.margin;
+    if (shop.next && shop.next.visitId === visit.id) shop.next = { ...shop.next, amount: next.value };
+    const due = (shop.dues || []).find((d) => d.visitId === visit.id);
+    if (due && due.type === "later") due.amount = next.value;
+    await store.hset("field:shops", shop.id, shop);
+  }
+  await store.hset(key, visit.id, next);
+  // Shop Visit record in CRM gets the new amount and products too (a new Sales Order if it had none yet).
+  await pushToCrm(key, next, shop || { id: visit.shopId, name: visit.shopName, area: visit.area }, user, settings);
+  res.json({ visit: await store.hget(key, visit.id) });
 }
 
 async function remove(req, res) {

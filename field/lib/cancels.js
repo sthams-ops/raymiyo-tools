@@ -45,11 +45,13 @@ export async function checkCancellations({ force = false } = {}) {
       checked += 1;
       const gone = GONE.has(st);
       const next = { ...v, cancelled: gone, soStatus: st };
+      // Once CRM shows an Invoice for it, the order is locked in the app for good.
+      if (typeof got === "object" && got.invoiced) next.invoiced = true;
       if (!gone && Number.isFinite(total) && total > 0 && Math.abs(total - v.value) >= 0.01) {
         if (next.appValue == null) next.appValue = v.value;
         next.value = Math.round(total * 100) / 100;
       }
-      if (!!v.cancelled !== gone || v.soStatus !== st || next.value !== v.value) {
+      if (!!v.cancelled !== gone || v.soStatus !== st || next.value !== v.value || !!next.invoiced !== !!v.invoiced) {
         changed += 1;
         await store.hset("field:visits:" + m, v.id, next);
       }

@@ -10,6 +10,7 @@ import { crmEnabled } from "../lib/crm.js";
 import { loadTracks } from "../lib/track.js";
 import { loadProducts } from "../lib/products.js";
 import { settle } from "../lib/sync.js";
+import { orderLock } from "../shared/rules.js";
 
 const STARTED = String(Date.now());
 
@@ -47,6 +48,9 @@ export default async function handler(req, res) {
     const routes = me.role === "rep" ? settings.routeAccess[me.email] || "none" : "team";
 
     let visits = all.filter((v) => v.date >= from && v.date <= to);
+    // Orders from the last 60 days that can still be changed (not delivered, invoiced or cancelled).
+    const recent = lo <= addDays(today, -60) ? all : await loadVisits(addDays(today, -60), today);
+    const openOrders = recent.filter((v) => v.date >= addDays(today, -60) && v.outcome === "order" && !orderLock(v) && (me.role !== "rep" || v.rep === me.email));
     let myDays = days;
     if (me.role === "rep") {
       visits = visits.filter((v) => v.rep === me.email);
@@ -83,6 +87,7 @@ export default async function handler(req, res) {
       products: products.list,
       productsAt: products.at,
       visits,
+      openOrders,
       days: myDays,
       tracks,
       trackDate,

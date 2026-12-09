@@ -44,6 +44,161 @@ string standalone.field_shop_visit(string crmAPIRequest)
 			out.put("products",prodList);
 			return out.toString();
 		}
+		// ---- A field user changed an order in the app (only while it is Created or Approved, never once delivered or invoiced) ----
+		if(action == "edit_order")
+		{
+			eSo = ifnull(p.get("crm_so_id"),"").toString();
+			if(eSo == "")
+			{
+				out.put("error","This order has no Sales Order in CRM yet.");
+				return out.toString();
+			}
+			eRec = zoho.crm.getRecordById("Sales_Orders",eSo.toLong());
+			if(eRec == null || eRec.get("id") == null)
+			{
+				out.put("locked",true);
+				out.put("reason","The Sales Order is no longer in CRM.");
+				return out.toString();
+			}
+			eStatus = ifnull(eRec.get("Status"),"").toString();
+			if(eStatus != "Created" && eStatus != "Approved")
+			{
+				out.put("locked",true);
+				out.put("so_status",eStatus);
+				out.put("reason","The order is " + eStatus + " in CRM, so it can no longer be changed.");
+				return out.toString();
+			}
+			eInvs = zoho.crm.searchRecords("Invoices","(Sales_Order:equals:" + eSo + ")");
+			if(eInvs.size() > 0)
+			{
+				out.put("locked",true);
+				out.put("invoiced",true);
+				out.put("reason","The order is already invoiced in CRM, so it can no longer be changed.");
+				return out.toString();
+			}
+			// What the order should hold: product id -> quantity.
+			eWant = Map();
+			eLinesB = List();
+			eLinesA = List();
+			for each  eItem in ifnull(p.get("items"),List())
+			{
+				eId = eItem.get("id").toString();
+				eWant.put(eId,eItem.get("qty").toLong());
+				lb = Map();
+				lb.put("product",eId);
+				lb.put("quantity",eItem.get("qty"));
+				lb.put("list_price",eItem.get("price"));
+				eLinesB.add(lb);
+				la = Map();
+				la.put("Product_Name",eId);
+				la.put("Quantity",eItem.get("qty"));
+				la.put("List_Price",eItem.get("price"));
+				eLinesA.add(la);
+			}
+			if(eWant.size() == 0)
+			{
+				out.put("error","The order has no products.");
+				return out.toString();
+			}
+			eOld = ifnull(eRec.get("Grand_Total"),0);
+			eBase = Map();
+			eBase.put("Discount",ifnull(p.get("discount"),0));
+			eNote = "Edited in the Raymiyo Field app by " + ifnull(p.get("rep_name"),"field user") + " on " + zoho.currentdate.toString("dd-MMM-yyyy") + ": Rs " + eOld + " -> Rs " + ifnull(p.get("order_value"),0) + ".";
+			if(eStatus == "Approved")
+			{
+				// A changed order goes back for approval before it is packed.
+				eBase.put("Status","Created");
+				eNote = eNote + " It was Approved; set back to Created for approval again.";
+			}
+			eBase.put("Description",(ifnull(eRec.get("Description"),"") + "\n" + eNote).trim());
+			// Try 1: replace the product lines.
+			eTry = Map();
+			eTry.putAll(eBase);
+			eTry.put("Product_Details",eLinesB);
+			eRes1 = zoho.crm.updateRecord("Sales_Orders",eSo.toLong(),eTry);
+			// Check what CRM now holds.
+			eOk = false;
+			eNow = zoho.crm.getRecordById("Sales_Orders",eSo.toLong());
+			eCur = ifnull(eNow.get("Product_Details"),ifnull(eNow.get("Ordered_Items"),List()));
+			eHave = Map();
+			eCurIds = List();
+			for each  cl in eCur
+			{
+				cProd = ifnull(cl.get("product"),cl.get("Product_Name"));
+				cQty = ifnull(cl.get("quantity"),cl.get("Quantity"));
+				if(cProd != null)
+				{
+					cPid = cProd.get("id").toString();
+					eHave.put(cPid,ifnull(eHave.get(cPid),0).toLong() + cQty.toLong());
+				}
+				if(cl.get("id") != null)
+				{
+					eCurIds.add(cl.get("id").toString());
+				}
+			}
+			if(eHave.size() == eWant.size())
+			{
+				eOk = true;
+				for each  wk in eWant.keys()
+				{
+					if(eHave.get(wk) == null || eHave.get(wk).toLong() != eWant.get(wk).toLong())
+					{
+						eOk = false;
+					}
+				}
+			}
+			if(!eOk)
+			{
+				// Try 2: remove every current line, then add the new ones.
+				eLines2 = List();
+				for each  oldId in eCurIds
+				{
+					dl = Map();
+					dl.put("id",oldId);
+					dl.put("_delete",null);
+					eLines2.add(dl);
+				}
+				eLines2.addAll(eLinesA);
+				eTry2 = Map();
+				eTry2.putAll(eBase);
+				eTry2.put("Ordered_Items",eLines2);
+				eRes2 = zoho.crm.updateRecord("Sales_Orders",eSo.toLong(),eTry2);
+				eNow = zoho.crm.getRecordById("Sales_Orders",eSo.toLong());
+				eCur = ifnull(eNow.get("Product_Details"),ifnull(eNow.get("Ordered_Items"),List()));
+				eHave = Map();
+				for each  cl in eCur
+				{
+					cProd = ifnull(cl.get("product"),cl.get("Product_Name"));
+					cQty = ifnull(cl.get("quantity"),cl.get("Quantity"));
+					if(cProd != null)
+					{
+						cPid = cProd.get("id").toString();
+						eHave.put(cPid,ifnull(eHave.get(cPid),0).toLong() + cQty.toLong());
+					}
+				}
+				if(eHave.size() == eWant.size())
+				{
+					eOk = true;
+					for each  wk in eWant.keys()
+					{
+						if(eHave.get(wk) == null || eHave.get(wk).toLong() != eWant.get(wk).toLong())
+						{
+							eOk = false;
+						}
+					}
+				}
+				out.put("try2",eRes2.toString());
+			}
+			out.put("ok",eOk);
+			out.put("so_total",ifnull(eNow.get("Grand_Total"),0));
+			out.put("so_status",ifnull(eNow.get("Status"),""));
+			if(!eOk)
+			{
+				out.put("error","CRM did not take the new products. Nothing was changed in the app.");
+				out.put("try1",eRes1.toString());
+			}
+			return out.toString();
+		}
 		// ---- The office moved a shop to Kathmandu or Lalitpur Raymiyo in the app ----
 		if(action == "branch")
 		{
@@ -92,6 +247,7 @@ string standalone.field_shop_visit(string crmAPIRequest)
 		{
 			stMap = Map();
 			totMap = Map();
+			invMap = Map();
 			stText = ifnull(p.get("so_ids"),"").toString();
 			for each  stKey in stText.toList(",")
 			{
@@ -104,6 +260,17 @@ string standalone.field_shop_visit(string crmAPIRequest)
 						{
 							stMap.put(stKey,ifnull(soRec.get("Status"),""));
 							totMap.put(stKey,ifnull(soRec.get("Grand_Total"),0));
+							// Turned into an Invoice: the app stops letting anyone edit it.
+							invFlag = false;
+							if(soRec.get("Associated_Invoice") != null || ifnull(soRec.get("Invoice_Status"),"") != "")
+							{
+								invFlag = true;
+							}
+							if(soRec.get("$converted") != null && soRec.get("$converted") == true)
+							{
+								invFlag = true;
+							}
+							invMap.put(stKey,invFlag);
 						}
 						else
 						{
@@ -118,6 +285,7 @@ string standalone.field_shop_visit(string crmAPIRequest)
 			}
 			out.put("statuses",stMap);
 			out.put("totals",totMap);
+			out.put("invoiced",invMap);
 			return out.toString();
 		}
 		if(action == "collect")

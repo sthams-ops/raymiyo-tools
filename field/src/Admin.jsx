@@ -8,7 +8,8 @@ import { chatTarget, openChat } from "./Chat.jsx";
 import { Avatar, Board, VisitRow, VisitFacts, FocusList, fmtDay, PERIODS } from "./ui.jsx";
 import { buildMapData, indexBy, weekStartOf, dayBefore, routeStats, checkins } from "./mapdata.js";
 import { toRows, downloadCsv, downloadPdf } from "./export.js";
-import { BRANCHES, branchLabel, COLORS, OUTCOMES, ROLES, money, scoreboard, focusList, coach, shopOwes, daysBetween } from "../shared/rules.js";
+import OrderEditor, { OpenOrders } from "./OrderEditor.jsx";
+import { BRANCHES, branchLabel, orderLock, COLORS, OUTCOMES, ROLES, money, scoreboard, focusList, coach, shopOwes, daysBetween } from "../shared/rules.js";
 
 const TABS = [
   ["live", "Map", MapPinned],
@@ -365,6 +366,7 @@ function OrderLine({ v, shop, user, showDate, onClick }) {
 function VisitCard({ v, shop, user, data, canEdit, reload, say, close }) {
   const [edit, setEdit] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editOrder, setEditOrder] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -398,7 +400,9 @@ function VisitCard({ v, shop, user, data, canEdit, reload, say, close }) {
         <h2>{(shop && shop.name) || v.shopName}</h2>
         <button className="btn small" onClick={close}>Close</button>
       </div>
-      {!edit && <VisitFacts v={v} shop={shop} user={user} points={data.settings.points} />}
+      {!edit && !editOrder && <VisitFacts v={v} shop={shop} user={user} points={data.settings.points} />}
+      {editOrder && <OrderEditor visit={v} products={data.products} settings={data.settings} close={() => setEditOrder(false)} reload={reload} say={say} />}
+      {v.outcome === "order" && orderLock(v) && !edit && <p className="muted small">🔒 {orderLock(v)}</p>}
       {edit && (
         <>
           <div className="chips" role="group" aria-label="Outcome">
@@ -442,7 +446,7 @@ function VisitCard({ v, shop, user, data, canEdit, reload, say, close }) {
         </>
       )}
       {err && <p className="error">{err}</p>}
-      {canEdit && (
+      {canEdit && !editOrder && (
         <div className="chips">
           {edit ? (
             <>
@@ -456,6 +460,7 @@ function VisitCard({ v, shop, user, data, canEdit, reload, say, close }) {
             </>
           ) : (
             <>
+              {v.outcome === "order" && v.items && v.items.length > 0 && !orderLock(v) && <button className="btn solid" onClick={() => setEditOrder(true)}>Edit order</button>}
               <button className="btn" onClick={() => setEdit({ outcome: v.outcome, value: v.value || "", terms: v.terms || "Cash", contact: v.contact || "", contactRole: v.contactRole || "Owner", note: v.note || "" })}>Edit</button>
               <button className="btn danger" onClick={() => setConfirmDelete(true)}><Trash2 size={15} /> Delete</button>
             </>

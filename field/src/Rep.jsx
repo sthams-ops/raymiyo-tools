@@ -7,6 +7,7 @@ import { getPosition, shrinkPhoto } from "./geo.js";
 import MapView from "./MapView.jsx";
 import { Board, VisitRow, VisitFacts, FocusList, firstName, PERIODS } from "./ui.jsx";
 import { buildMapData, indexBy } from "./mapdata.js";
+import { OpenOrders } from "./OrderEditor.jsx";
 import { isAndroidApp, startTracking } from "./tracking.js";
 import { BRANCHES, branchLabel, CONTACT_ROLES, OUTCOMES, distanceMeters, visitPoints, focusList, findDuplicate, phoneKey, orderTotals, shopOwes, money } from "../shared/rules.js";
 
@@ -581,6 +582,12 @@ export default function Rep({ data, reload, say, waiting = [] }) {
               </div>
             </>
           )}
+        </div>
+
+        <div className="card t-todo">
+          <h3>My open orders ({(data.openOrders || []).length})</h3>
+          <p className="muted small">You can change an order until it is delivered. After delivery or invoice it is locked.</p>
+          <OpenOrders orders={data.openOrders || []} shops={shops} users={{}} products={data.products} settings={data.settings} reload={reload} say={say} />
         </div>
 
         <div className="card t-today">

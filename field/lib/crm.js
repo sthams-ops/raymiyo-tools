@@ -104,6 +104,28 @@ export function syncVisit(visit, shop, user, points = 0, doneCrmId = "") {
   });
 }
 
+// Changes the products of an order's Sales Order in CRM. CRM refuses once the
+// order is delivered or invoiced (answers locked with a reason).
+export async function editOrderCrm(visit, user) {
+  if (!visit.soId) return { status: "off" };
+  const r = await send(
+    {
+      action: "edit_order",
+      visit_id: visit.id,
+      crm_so_id: visit.soId,
+      items: (visit.items || []).map((i) => ({ id: i.id, qty: i.qty, price: i.price })),
+      discount: visit.discount || 0,
+      order_value: visit.value || 0,
+      rep_name: (user && user.name) || "",
+    },
+    30000
+  );
+  if (r.out && r.out.locked) return { status: "locked", detail: r.out.reason || "The order can no longer be changed.", soStatus: r.out.so_status || "", invoiced: !!r.out.invoiced };
+  if (r.status !== "ok") return r;
+  if (!r.out.ok) return { status: "error", detail: r.out.error || "CRM did not take the change." };
+  return { status: "ok", soStatus: r.out.so_status || "", total: Number(r.out.so_total) };
+}
+
 // Moves the shop's Account under Kathmandu or Lalitpur Raymiyo in CRM (office changed it in the app).
 export function syncBranch(shop) {
   if (!shop.crmId || !shop.branch) return Promise.resolve({ status: "skipped" });
@@ -156,7 +178,7 @@ export async function fetchOrderStatuses(soIds) {
       console.error("Order status check: CRM did not answer:", r.detail || JSON.stringify(r.out || {}).slice(0, 200));
       return null;
     }
-    for (const [id, st] of Object.entries(r.out.statuses)) all[id] = { status: st, total: r.out.totals && r.out.totals[id] != null ? Number(r.out.totals[id]) : null };
+    for (const [id, st] of Object.entries(r.out.statuses)) all[id] = { status: st, total: r.out.totals && r.out.totals[id] != null ? Number(r.out.totals[id]) : null, invoiced: !!(r.out.invoiced && r.out.invoiced[id]) };
   }
   return all;
 }

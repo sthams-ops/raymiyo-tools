@@ -7,6 +7,17 @@ export const CONTACT_ROLES = ["Owner", "Staff", "Manager"];
 
 // Which Raymiyo account a shop is served from. In CRM each shop's Account sits
 // under the matching parent: "Kathmandu Raymiyo Trading Pvt Ltd" or "Lalitpur Raymiyo Trading Pvt Ltd".
+// Whether an order can still be changed. Once it is delivered, invoiced or cancelled
+// it is locked for everyone in the app (the answer is the reason, or "" when open).
+export function orderLock(v) {
+  if (!v || v.outcome !== "order") return "This check-in is not an order.";
+  if (v.cancelled) return "This order was cancelled in CRM.";
+  if (v.invoiced) return "This order is invoiced in CRM, so it can no longer be changed.";
+  if (v.soStatus === "Delivered" || v.deliveredOn) return "This order is delivered, so it can no longer be changed.";
+  if (v.soStatus && v.soStatus !== "Created" && v.soStatus !== "Approved") return `This order is ${v.soStatus} in CRM, so it can no longer be changed.`;
+  return "";
+}
+
 export const BRANCHES = ["Kathmandu", "Lalitpur"];
 export const branchLabel = (b) => (b ? `${b} Raymiyo` : "");
 export const readBranch = (b) => (BRANCHES.includes(b) ? b : "");
